@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Kotinäyttö</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:-apple-system,Helvetica,sans-serif;background:#dce9f5;color:#14263a}
+body.n{background:#000;color:#b5653f}
+#g{display:grid;grid-template-columns:1fr 1fr 1fr;grid-template-rows:2fr 1.7fr 1.6fr;grid-gap:10px;width:1024px;height:768px;position:absolute;top:0;left:0;-webkit-transform-origin:0 0;transform-origin:0 0;padding:22px 10px 10px}
+.k{background:#fff;border-radius:16px;padding:12px 16px;overflow:hidden;min-height:0;min-width:0}
+.n .k{background:#0c0c0c}
+.w2{grid-column:span 2}
+small{display:block;font-size:16px;opacity:.7}
+#clock{font-size:88px;font-weight:200;line-height:1}
+#date{font-size:22px}
+#big{font-size:76px;font-weight:600;color:#1f6fb8;line-height:1.3}
+#big.hurry{color:#d9660a}
+.n #big{color:#b5653f}
+#next{font-size:26px;border-top:1px solid rgba(128,128,128,.3);padding-top:8px}
+#wx{padding:0}
+#wx iframe{width:100%;height:100%;border:0}
+.n #wx iframe{opacity:.35}
+#wx small{padding:16px}
+.c{text-align:center}
+.r{display:flex;justify-content:space-between;font-size:16px}
+#hol{font-size:18px;line-height:1.6}
+b{font-size:30px;font-weight:500;display:block}
+button{font:inherit;font-size:16px;padding:8px 14px;border-radius:8px;border:1px solid #889;background:none;color:inherit}
+#open{position:fixed;top:0;right:10px;border:0;font-size:12px;padding:4px;opacity:.6}
+#set{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:#fff;color:#000;padding:30px;overflow:auto}
+#set label{display:block;margin-bottom:14px;font-size:16px}
+#set input,#set textarea{display:block;width:100%;font-size:16px;padding:8px;margin-top:4px}
+#tbox{text-align:center;display:flex;flex-direction:column;justify-content:center}
+#clock{font-size:113px;text-align:center}
+#date,#flag{font-size:24px;text-align:center}
+small{font-size:17px}
+#big{font-size:68px;white-space:nowrap}
+#info{font-size:20px}
+#next{display:flex;justify-content:space-around;font-size:51px;margin-top:8px;border-top:1px solid rgba(128,128,128,.3)}
+#hol{font-size:20px;line-height:1.7}
+.r{font-size:17px;white-space:nowrap}
+#trash div{font-size:26px!important}
+#trash small{font-size:17px}
+#rbox.warn{background:#ffd94a;color:#14263a}
+.n #rbox.warn{background:#4a3500;color:#e0a070}
+</style>
+</head>
+<body>
+<button id="open">Asetukset</button>
+<div id="g">
+<div class="k" id="tbox"><div id="clock"></div><div id="date"></div><div id="flag"></div></div>
+<div class="k w2"><small>S6 Mustalampi → keskusta</small><div id="big">–</div><small id="info"></small><div id="next"></div></div>
+<div class="k" id="wx" style="grid-row:span 2"></div>
+<div class="k c"><small id="mname"></small><svg width="110" height="110" viewBox="0 0 56 56"><circle cx="28" cy="28" r="24" fill="#3a4656"/><path id="moon" fill="#f3e7b5"/></svg></div>
+<div class="k"><small>Aurinko</small><svg width="100%" height="55%" viewBox="0 0 300 74"><path d="M30 62Q150 -40 270 62" fill="none" stroke="#e6a63a" stroke-width="2" stroke-dasharray="4 5"/><line x1="10" y1="62" x2="290" y2="62" stroke="#8796a8"/><circle id="sun" r="9" fill="#f2b23a"/></svg><div class="r"><span id="rise"></span><span id="len"></span><span id="fall"></span></div></div>
+<div class="k" id="rbox"><small>Roska-astiat</small><div id="trash"></div></div>
+<div class="k"><small>Seuraavat juhlapäivät</small><div id="hol"></div></div>
+</div>
+<div id="set">
+<label>Digitransit-avain<input id="key" autocapitalize="off" autocorrect="off"></label>
+<label>Sekajätteen tyhjennyspäivä (väli 2 vk)<input id="seka" type="date"></label>
+<label>Biojätteen tyhjennyspäivä (kesällä 2 vk, talvella 4 vk)<input id="bio" type="date"></label>
+<label>ForecaBox-upotuskoodi (forecabox.com)<textarea id="fbox" rows="4" autocapitalize="off" autocorrect="off"></textarea></label>
+<button id="save">Tallenna</button>
+</div>
+<script>
+var LAT=62.2426,LON=25.7473,WALK=1,DAY=864e5;
+var DN=['su','ma','ti','ke','to','pe','la'];
+var deps=[],busMsg='Haetaan lähtöjä…',lastDay='';
+function $(i){return document.getElementById(i)}
+function get(k){try{return localStorage.getItem(k)||''}catch(e){return ''}}
+function put(k,v){try{localStorage.setItem(k,v)}catch(e){alert('Tallennus ei onnistunut. Poista yksityinen selaus käytöstä.')}}
+function hm(d){return d.getHours()+'.'+('0'+d.getMinutes()).slice(-2)}
+function midnight(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate())}
+function dm(d){return DN[d.getDay()]+' '+d.getDate()+'.'+(d.getMonth()+1)+'.'}
+
+function sunTimes(d){
+ var r=Math.PI/180;
+ var n=Math.round((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate(),12)-Date.UTC(2000,0,1,12))/DAY);
+ var J=n-LON/360, M=(357.5291+0.98560028*J)%360;
+ var C=1.9148*Math.sin(M*r)+0.02*Math.sin(2*M*r);
+ var L=(M+C+282.9372)%360;
+ var noon=2451545+J+0.0053*Math.sin(M*r)-0.0069*Math.sin(2*L*r);
+ var dec=Math.asin(Math.sin(L*r)*Math.sin(23.4397*r));
+ var h=Math.acos((Math.sin(-0.833*r)-Math.sin(LAT*r)*Math.sin(dec))/(Math.cos(LAT*r)*Math.cos(dec)))/r/360;
+ function t(j){return new Date((j-2440587.5)*DAY)}
+ return [t(noon-h),t(noon+h)];
+}
+function moon(now){
+ var p=((now-Date.UTC(2000,0,6,18,14))/DAY/29.530588853)%1;
+ var rx=Math.abs(Math.cos(2*Math.PI*p))*24, wax=p<0.5;
+ var sweep=wax?(p<0.25?0:1):(p>0.75?1:0);
+ $('moon').setAttribute('d','M28 4A24 24 0 0 '+(wax?1:0)+' 28 52A'+rx+' 24 0 0 '+sweep+' 28 4Z');
+ var names=['Uusikuu','Kasvava sirppi','Ensimmäinen neljännes','Kasvava kuu','Täysikuu','Vähenevä kuu','Viimeinen neljännes','Vähenevä sirppi'];
+ $('mname').textContent=names[Math.round(p*8)%8];
+}
+function easter(y){
+ var a=y%19,b=Math.floor(y/100),c=y%100,h=(19*a+b-Math.floor(b/4)-Math.floor((b-Math.floor((b+8)/25)+1)/3)+15)%30;
+ var l=(32+2*(b%4)+2*Math.floor(c/4)-h-c%4)%7,m=Math.floor((a+11*h+22*l)/451),x=h+l-7*m+114;
+ return new Date(y,Math.floor(x/31)-1,x%31+1);
+}
+function days(y){
+ var out=[],E=easter(y);
+ function add(d,name,flag){out.push({d:d,n:name,f:flag})}
+ function D(m,d){return new Date(y,m-1,d)}
+ function onDay(m,d,wd){var x=D(m,d);x.setDate(x.getDate()+(wd-x.getDay()+7)%7);return x}
+ function ea(o){return new Date(y,E.getMonth(),E.getDate()+o)}
+ add(D(1,1),'uudenvuodenpäivä');add(D(1,6),'loppiainen');
+ add(ea(-2),'pitkäperjantai');add(ea(0),'pääsiäispäivä');add(ea(1),'2. pääsiäispäivä');
+ add(ea(39),'helatorstai');add(ea(49),'helluntai');
+ add(D(5,1),'vappu',1);add(onDay(6,19,5),'juhannusaatto');add(onDay(6,20,6),'juhannus',1);
+ add(onDay(10,31,6),'pyhäinpäivä');add(D(12,6),'itsenäisyyspäivä',1);
+ add(D(12,24),'jouluaatto');add(D(12,25),'joulupäivä');add(D(12,26),'tapaninpäivä');
+ var fl=[[2,5,'Runebergin päivä'],[2,28,'Kalevalan päivä'],[3,19,'Minna Canthin päivä'],[4,9,'Agricolan päivä'],[4,27,'veteraanipäivä'],[5,9,'Eurooppa-päivä'],[5,12,'Snellmanin päivä'],[7,6,'Eino Leinon päivä'],[10,10,'Aleksis Kiven päivä'],[10,24,'YK:n päivä'],[11,6,'ruotsalaisuuden päivä'],[11,20,'lapsen oikeuksien päivä'],[12,8,'Sibeliuksen päivä']];
+ fl.forEach(function(f){add(D(f[0],f[1]),f[2],1)});
+ add(onDay(5,8,0),'äitienpäivä',1);add(onDay(11,8,0),'isänpäivä',1);
+ return out;
+}
+function daily(now){
+ var t=midnight(now),y=t.getFullYear();
+ var all=days(y).concat(days(y+1)).filter(function(x){return x.d>=t}).sort(function(a,b){return a.d-b.d});
+ $('hol').innerHTML=all.slice(0,3).map(function(x){return dm(x.d)+' '+x.n+(x.f?' 🇫🇮':'')}).join('<br>');
+ $('flag').textContent=all.some(function(x){return x.f&&+x.d===+t})?'🇫🇮 Liputuspäivä':'';
+ moon(now);
+ var s=sunTimes(now),m=Math.round((s[1]-s[0])/6e4);
+ $('rise').textContent='Nousu '+hm(s[0]);$('fall').textContent='Lasku '+hm(s[1]);
+ $('len').textContent=Math.floor(m/60)+' h '+(m%60)+' min';
+}
+function summer(d){var md=(d.getMonth()+1)*100+d.getDate();return md>=427&&md<=1025}
+function nextBio(d){
+ var n=new Date(d.getFullYear(),d.getMonth(),d.getDate()+14);
+ if(!summer(n))n.setDate(n.getDate()+14);
+ return n;
+}
+function nextSeka(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate()+14)}
+function trash(now){
+ var t=midnight(now);
+ var warn=false;
+ $('trash').innerHTML=[['Seka','seka','2027-01-05',nextSeka],['Bio','bio','2027-01-19',nextBio]].map(function(a){
+  var p=(get(a[1])||a[2]).split('-'),d=new Date(+p[0],p[1]-1,+p[2]);
+  if(d-t>60*DAY){p=a[2].split('-');d=new Date(+p[0],p[1]-1,+p[2])}
+  while(d<t)d=a[3](d);
+  var n=Math.round((d-t)/DAY);
+  if(n===1&&now.getHours()>=15)warn=true;
+  return '<div style="font-size:20px;margin-top:4px">'+a[0]+': <strong>'+(n===0?'tänään':n===1?'huomenna!':n+' pv')+'</strong><small>'+dm(d)+'</small></div>';
+ }).join('');
+ $('rbox').className=warn?'k warn':'k';
+}
+function sunDot(now){
+ var s=sunTimes(now),f=(now-s[0])/(s[1]-s[0]),c=$('sun');
+ var u=Math.max(0,Math.min(1,f));
+ c.setAttribute('cx',30+240*u);c.setAttribute('cy',62-204*u*(1-u));
+ c.style.display=(f<0||f>1)?'none':'';
+}
+function bus(){
+ var now=new Date(),list=deps.filter(function(d){return Math.floor((d.t-now)/6e4)>=WALK});
+ var big=$('big');big.className='';
+ if(!list.length){big.textContent='–';$('info').textContent=busMsg||'Ei lähtöjä tiedossa';$('next').textContent='';return}
+ var a=list[0],m=Math.floor((a.t-now)/6e4)-WALK;
+ big.textContent=m<=0?'Lähde nyt!':m<60?'Lähde '+m+' min päästä':'Klo '+hm(a.t);
+ if(m<=2)big.className='hurry';
+ $('info').textContent='Bussi '+hm(a.t)+(a.live?' (reaaliaikainen)':' (aikataulun mukaan)')+(busMsg?'. '+busMsg:'');
+ $('next').innerHTML=list.slice(1,4).map(function(d){return '<span>'+hm(d.t)+'</span>'}).join('');
+}
+function load(){
+ var key=get('key');
+ if(!key){busMsg='Lisää avain asetuksissa';bus();return}
+ var x=new XMLHttpRequest();
+ x.open('POST','https://api.digitransit.fi/routing/v2/waltti/gtfs/v1?digitransit-subscription-key='+encodeURIComponent(key));
+ x.setRequestHeader('Content-Type','application/json');
+ x.timeout=15000;
+ x.onload=function(){
+  try{
+   if(x.status!==200)throw new Error('virhe '+x.status);
+   var found=[];
+   JSON.parse(x.responseText).data.stops.forEach(function(s){
+    if(s.gtfsId.indexOf('LINKKI:')!==0)return;
+    s.stoptimesWithoutPatterns.forEach(function(d){
+     if(d.trip.route.shortName!=='S6'||d.realtimeState==='CANCELED'||/mustalampi/i.test(d.headsign||''))return;
+     found.push({t:new Date((d.serviceDay+(d.realtime?d.realtimeDeparture:d.scheduledDeparture))*1000),live:d.realtime});
+    });
+   });
+   deps=found.sort(function(a,b){return a.t-b.t});busMsg='';
+  }catch(e){busMsg='Haku epäonnistui ('+e.message+')'}
+  bus();
+ };
+ x.onerror=x.ontimeout=function(){busMsg='Ei yhteyttä';bus()};
+ x.send(JSON.stringify({query:'{stops(name:"Mustalampi"){gtfsId stoptimesWithoutPatterns(numberOfDepartures:15,timeRange:86400,omitNonPickups:true){serviceDay scheduledDeparture realtimeDeparture realtime realtimeState headsign trip{route{shortName}}}}}'}));
+}
+var BOX="<div id=\"foreca-current-weather-KQB11ZSOeI\" data-forecawidget=\"foreca-current-weather\" data-theme=\"weather\" data-widgetid=\"KQB11ZSOeI\" data-locationid=\"100655194\" data-windunit=\"ms\" data-tempunit=\"C\" data-rainunit=\"mm\" data-language=\"fi\"><script defer data-cfasync=\"false\" type=\"text/javascript\" src=\"https://www.forecabox.com/dist/current.min.js\" onload=\"loadCurrentConditions('KQB11ZSOeI')\"><\/script><a id=\"foreca-attribution-KQB11ZSOeI\" href=\"https://www.foreca.com/\" rel=\"noopener\" target=\"_blank\" style=\"position:relative;bottom:0;left:5px\"><img alt=\"Weather by Foreca\" src=\"https://www.foreca.com/public/images/logo/black.svg\" width=\"70\" height=\"15\" style=\"margin-top:8px;padding:2px;border-radius:2px;background-color:#ffffffaa\"><\/a><\/div>";
+function weather(){
+ var code=get('fbox')||BOX,w=$('wx');w.innerHTML='';
+ if(!code){w.innerHTML='<small>Sää: lisää ForecaBox-koodi asetuksissa</small>';return}
+ var f=document.createElement('iframe');
+ f.srcdoc='<base href="https://www.forecabox.com/"><body style="margin:0;display:flex;justify-content:center;overflow:hidden;zoom:'+(code.indexOf('current-weather')<0?1.15:1.7)+'">'+code.replace(/(src|href)=(["'])\/\//g,'$1=$2https://');
+ w.appendChild(f);
+}
+function tick(){
+ var now=new Date(),h=now.getHours();
+ $('clock').textContent=hm(now);
+ $('date').textContent=['sunnuntai','maanantai','tiistai','keskiviikko','torstai','perjantai','lauantai'][now.getDay()]+' '+now.getDate()+'. '+['tammi','helmi','maalis','huhti','touko','kesä','heinä','elo','syys','loka','marras','joulu'][now.getMonth()]+'kuuta';
+ document.body.className=(h>=22||h<6)?'n':'';
+ if(now.toDateString()!==lastDay){lastDay=now.toDateString();daily(now)}
+ sunDot(now);bus();trash(now);
+}
+var F=['key','seka','bio','fbox'];
+$('open').onclick=function(){F.forEach(function(k){$(k).value=get(k)});$('set').style.display='block'};
+$('save').onclick=function(){
+ F.forEach(function(k){put(k,$(k).value.trim())});
+ $('set').style.display='none';
+ lastDay='';deps=[];busMsg='Haetaan lähtöjä…';weather();tick();load();
+};
+function fit(){
+ var k=Math.min(window.innerWidth/1024,window.innerHeight/768),g=$('g');
+ g.style.webkitTransform=g.style.transform='scale('+k+')';
+ g.style.left=(window.innerWidth-1024*k)/2+'px';
+}
+window.onresize=fit;fit();
+weather();tick();load();
+setInterval(tick,5000);
+setInterval(load,60000);
+setInterval(weather,30*60000);
+</script>
+</body>
+</html>
